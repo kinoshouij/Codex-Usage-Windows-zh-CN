@@ -43,11 +43,15 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => { if (IsLoaded && double.IsFinite(Left) && double.IsFinite(Top)) Dispatcher.BeginInvoke(KeepVisible); };
         try { settings = storage.Read<Settings>("settings.json") ?? new(); var session = storage.LoadSession(); signedIn = session != null; if (session != null) { usage = storage.Read<Usage>("usage.json"); pendingReset = storage.HasPendingReset(session.AccountId); } }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or CryptographicException) { error = "无法读取保存的数据，请退出登录后重新登录。"; recovery = true; }
+        FullscreenCheck.IsChecked=settings.YieldFullscreen;
+        Swatches();
+        screenTimer.Tick += (_,_) => UpdatePin();
+        IsVisibleChanged += (_,_) => UpdatePin();
         Topmost = settings.Pinned; PinnedCheck.IsChecked = settings.Pinned;
         NotifyCheck.IsChecked = settings.Notify;
         IntervalBox.SelectedIndex = ClampIntervalIndex(settings.RefreshMinutes);
         using (var key = Registry.CurrentUser.OpenSubKey(RunKey)) StartupCheck.IsChecked = key?.GetValue("CodexUsage") != null;
-        ApplyTheme(IsLightTheme());
+        ApplyTheme();
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("显示或隐藏", null, (_, _) => { if (IsVisible) Hide(); else ShowPanel(); });
         menu.Items.Add("立即刷新", null, async (_, _) => await Refresh("manual"));
@@ -62,13 +66,13 @@ public partial class MainWindow : Window
         Item("刷新", async () => await Refresh("manual")); Item("移到任务栏旁", () => { Dock(); SaveSettings(); }); Item("隐藏到托盘", Hide); Item("退出", Close);
         Handle.ContextMenu = context;
         Loaded += OnLoaded;
-        timer.Tick += async (_, _) => { ApplyTheme(IsLightTheme()); Render(); if (DateTimeOffset.UtcNow - lastAttempt >= TimeSpan.FromMinutes(settings.RefreshMinutes)) await Refresh("timer"); };
+        timer.Tick += async (_, _) => { Render(); if (DateTimeOffset.UtcNow - lastAttempt >= TimeSpan.FromMinutes(settings.RefreshMinutes)) await Refresh("timer"); };
         SystemEvents.SessionSwitch += OnSessionSwitch;
         SystemEvents.PowerModeChanged += OnPowerChanged;
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
         Closed += (_, _) => {
-            closing = true; lifetime.Cancel(); login?.Cancel(); timer.Stop();
+            closing = true; lifetime.Cancel(); login?.Cancel(); timer.Stop(); screenTimer.Stop();
             SystemEvents.SessionSwitch -= OnSessionSwitch; SystemEvents.PowerModeChanged -= OnPowerChanged;
             SystemEvents.DisplaySettingsChanged -= OnDisplayChanged; NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
             tray.Visible = false; tray.Icon?.Dispose(); tray.Dispose();
@@ -93,7 +97,7 @@ public partial class MainWindow : Window
     private void OnNetworkChanged(object? sender, NetworkAvailabilityEventArgs e) { if (e.IsAvailable) QueueRefresh("network-restored"); }
     private void OnDisplayChanged(object? sender, EventArgs e) { if (!closing) Dispatcher.BeginInvoke(KeepVisible); }
     private void QueueRefresh(string trigger) { if (!closing) Dispatcher.BeginInvoke(async () => await Refresh(trigger)); }
-    private void Dock() { Left = SystemParameters.WorkArea.Right - Width - 18; Top = SystemParameters.WorkArea.Bottom - ActualHeight - 12; }
+    private void Dock() { if(expanded)SetExpanded(false); Left = SystemParameters.WorkArea.Right - Width - 18; Top = SystemParameters.WorkArea.Bottom - ActualHeight - 12; }
     private void KeepVisible()
     {
         // WPF coordinates are device independent; screen coordinates are physical pixels.
@@ -107,20 +111,26 @@ public partial class MainWindow : Window
     public void ShowPanel() { Show(); SetExpanded(true); Activate(); }
     private void SetExpanded(bool value)
     {
-        var oldRight = Left + ActualWidth; var oldBottom = Top + ActualHeight;
+        if (value && !expanded) compactPosition = new Point(Left,Top);
+        var anchor = compactPosition ?? new Point(Left,Top);
         expanded = value; Details.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
-        Width = value ? 340 : 190; Chevron.Text = value ? "⌃" : "⌄";
+        Width = value ? 320 : 174;
+        Mini.Visibility=value?Visibility.Collapsed:Visibility.Visible;
+        PanelTitle.Visibility=Details.Visibility;
+        if(!value){ Preferences.Visibility=Visibility.Collapsed; SettingsToggle.Content="外观与设置"; Details.ScrollToTop(); }
         Details.MaxHeight = Math.Max(150, Math.Min(650, SystemParameters.WorkArea.Height - 80));
         if (value) Render(); else LimitCards.Children.Clear();
         UpdateLayout();
-        Left = oldRight - ActualWidth; Top = oldBottom - ActualHeight;
+        Left = anchor.X; Top = anchor.Y;
+        if(!value)compactPosition=null;
         KeepVisible();
         // 收起后保留桌面胶囊，隐藏由托盘菜单控制。
     }
     private void SaveSettings()
     {
         // Persist the compact position even if the details panel is open.
-        settings = settings with { Left = Left + ActualWidth - 190, Top = Top + ActualHeight - 36, Pinned = Topmost };
+        var p=compactPosition??new Point(Left,Top);
+        settings = settings with { Left=p.X, Top=p.Y };
         storage.Save("settings.json", settings);
     }
     private void HandleDown(object sender, MouseButtonEventArgs e) { dragStart = e.GetPosition(this); dragging = false; Handle.Focus(); }
@@ -129,12 +139,12 @@ public partial class MainWindow : Window
         if (dragStart is not Point start || e.LeftButton != MouseButtonState.Pressed || dragging) return;
         var now = e.GetPosition(this);
         if (Math.Abs(start.X - now.X) + Math.Abs(start.Y - now.Y) < 5) return;
-        dragging = true; DragMove(); dragStart = null; KeepVisible(); TrySaveSettings();
+        dragging = true; DragMove(); dragStart = null; KeepVisible(); if(expanded)compactPosition=new Point(Left,Top); TrySaveSettings();
     }
     private void HandleUp(object sender, MouseButtonEventArgs e) { if (!dragging) SetExpanded(!expanded); dragStart = null; }
     private void HandleKey(object sender, System.Windows.Input.KeyEventArgs e) { if (e.Key is Key.Enter or Key.Space) { SetExpanded(!expanded); e.Handled = true; } }
     protected override void OnKeyDown(System.Windows.Input.KeyEventArgs e) { base.OnKeyDown(e); if (e.Key == Key.Escape) SetExpanded(false); }
-    private void PinChanged(object sender, RoutedEventArgs e) { Topmost = PinnedCheck.IsChecked == true; TrySaveSettings(); }
+    private void PinChanged(object sender, RoutedEventArgs e) { settings=settings with{Pinned=PinnedCheck.IsChecked==true,YieldFullscreen=FullscreenCheck.IsChecked==true}; UpdatePin(); TrySaveSettings(); }
     private void NotifyChanged(object sender, RoutedEventArgs e) { settings = settings with { Notify = NotifyCheck.IsChecked == true }; TrySaveSettings(); }
     private void IntervalChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
@@ -168,24 +178,26 @@ public partial class MainWindow : Window
         catch (Exception e) { error = FriendlyError(e); }
         finally { busy = false; if (!closing) Render(); }
     }
-    private async Task FetchAndRender(string trigger)
+    private async Task FetchAndRender(string trigger, bool manualReset = false)
     {
         var started = Stopwatch.GetTimestamp();
         var previous = usage;
         Usage? next = null;
+        List<string> reminders;
         try {
             next = await api.Fetch(lifetime.Token);
+            reminders = Usage.Reminders(previous, next, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), manualReset);
             storage.Save("usage.json", next);
         } catch (Exception e) {
             storage.Log.RecordFetch(trigger, Stopwatch.GetElapsedTime(started), previous, next, e);
             throw;
         }
         var updated = next!;
-        var delta = Usage.Change(previous?.Windows.FirstOrDefault()?.Remaining, updated.Windows[0].Remaining);
+
         usage = updated; error = null;
         storage.Log.RecordFetch(trigger, Stopwatch.GetElapsedTime(started), previous, updated, null);
-        if (settings.Notify && delta != null) tray.ShowBalloonTip(5000, "Codex 额度有变动", $"{updated.Windows[0].Remaining}% 可用（{delta:+0;-0}%），距重置还有 {Usage.Countdown(updated.Windows[0].ResetAt, DateTimeOffset.UtcNow)}。", Forms.ToolTipIcon.Info);
-        if (settings.Notify) foreach (var reminder in Usage.ResetReminders(previous, updated, DateTimeOffset.UtcNow.ToUnixTimeSeconds())) tray.ShowBalloonTip(5000, "Codex 额度已重置", reminder, Forms.ToolTipIcon.Info);
+        if (settings.Notify && reminders.Count > 0 && !manualReset)
+            tray.ShowBalloonTip(5000, "Codex 额度提醒", string.Join("\n", reminders), Forms.ToolTipIcon.Info);
     }
     private static string FriendlyError(Exception e) => e switch {
         HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => "登录已失效，请退出后重新登录。",
@@ -204,7 +216,7 @@ public partial class MainWindow : Window
         var selected = usage?.Windows.ElementAtOrDefault(Math.Clamp(settings.WindowIndex, 0, Math.Max(0, usage.Windows.Count - 1)));
         var stale = usage != null && (error != null || DateTimeOffset.UtcNow - usage.FetchedAt > TimeSpan.FromMinutes(Math.Max(16, settings.RefreshMinutes + 1)));
         Percent.Text = selected == null ? signedIn ? "—" : "登录" : $"{selected.Remaining}%";
-        Countdown.Text = selected == null ? "" : (stale ? "! " : "↻ ") + Usage.Countdown(selected.ResetAt, DateTimeOffset.UtcNow);
+        DrawMini(selected,stale);
         Handle.ToolTip = selected == null ? "点击使用 ChatGPT 登录" : $"{selected.Name}：剩余 {selected.Remaining}%\n{(stale ? "数据已过期 · " : "")}{error ?? "点击查看详情，拖动可移动"}";
         UpdateTray(selected == null ? "—" : stale ? "!" : selected.Remaining.ToString());
         tray.Text = selected == null ? "Codex 额度 · 请登录" : $"Codex · 剩余 {selected.Remaining}% · {Usage.Countdown(selected.ResetAt, DateTimeOffset.UtcNow)}{(stale ? " · 数据已过期" : "")}";
@@ -224,14 +236,8 @@ public partial class MainWindow : Window
         for (int i = 0; i < usage.Windows.Count; i++)
         {
             var index = i; var w = usage.Windows[i];
-            var panel = new StackPanel();
-            var row = new DockPanel();
-            var amount = new TextBlock { Text = $"{w.Remaining}%", FontWeight = FontWeights.SemiBold, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
-            DockPanel.SetDock(amount, System.Windows.Controls.Dock.Right); row.Children.Add(amount);
-            row.Children.Add(new TextBlock { Text = w.Name, TextTrimming = TextTrimming.CharacterEllipsis }); panel.Children.Add(row);
-            panel.Children.Add(new ProgressBar { Minimum = 0, Maximum = 100, Value = w.Remaining, Height = 4, Margin = new Thickness(0, 9, 0, 7), Foreground = Brush(w.Remaining <= 10 ? "#FF947F" : "#56BFA0"), Background = (Brush)Resources["LineBrush"], BorderThickness = new Thickness(0) });
-            panel.Children.Add(new TextBlock { Text = w.ResetAt is long at ? $"重置于 {DateTimeOffset.FromUnixTimeSeconds(at).LocalDateTime:MM月dd日 HH:mm} · {Usage.Countdown(at, DateTimeOffset.UtcNow)}" : "暂无重置时间", FontSize = 11, Foreground = (Brush)Resources["MutedBrush"], TextWrapping = TextWrapping.Wrap });
-            var button = new System.Windows.Controls.Button { Content = panel, HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch, Margin = new Thickness(0, 0, 0, 8), Padding = new Thickness(10), ToolTip = "在悬浮窗中显示此项额度", BorderThickness = new Thickness(0) };
+            var panel=QuotaRow(w,w==selected);
+            var button=new Button{Content=panel,HorizontalContentAlignment=HorizontalAlignment.Stretch,Margin=new Thickness(0,0,0,6),Padding=new Thickness(12,10,12,10),Background=Brush(w==selected?"#212226":"#131317"),BorderThickness=new Thickness(0),ToolTip=w.ResetAt is long at?$"{w.Name} · {DateTimeOffset.FromUnixTimeSeconds(at).LocalDateTime:MM月dd日 HH:mm} 重置，点击常驻":w.Name};
             button.Click += (_, _) => { settings = settings with { WindowIndex = index }; TrySaveSettings(); Render(); };
             System.Windows.Automation.AutomationProperties.SetName(button, $"{w.Name}，剩余 {w.Remaining}%，点击在悬浮窗中显示");
             LimitCards.Children.Add(button);
@@ -276,20 +282,16 @@ public partial class MainWindow : Window
             pendingReset = false;
             error = null;
             System.Windows.MessageBox.Show(this, result switch { "reset" => "额度已重置。", "already_redeemed" => "该请求已处理，未重复扣除次数。", "no_credit" => "没有可用的重置次数。", _ => "当前没有需要重置的额度。" }, "Codex 额度");
-            await FetchAndRender("reset-postcheck");
+            await FetchAndRender("reset-postcheck", result is "reset" or "already_redeemed");
         } catch (Exception ex) { error = FriendlyError(ex) + "如已发送重置请求，可用原请求编号重试。"; }
         finally { busy = false; if (!closing) Render(); }
     }
     private static SolidColorBrush Brush(string color) => new((Color)ColorConverter.ConvertFromString(color));
-    private static bool IsLightTheme() { using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"); return key?.GetValue("AppsUseLightTheme") is int n && n == 1; }
-    private bool? currentLightTheme;
-    private void ApplyTheme(bool value)
+    private void ApplyTheme()
     {
-        if (currentLightTheme == value) return;
-        currentLightTheme = value;
-        Resources["SurfaceBrush"] = Brush(value ? "#F5F7FA" : "#191C21"); Resources["TextBrush"] = Brush(value ? "#17212E" : "#F2F5FA");
-        Resources["MutedBrush"] = Brush(value ? "#586574" : "#A7B0BD"); Resources["LineBrush"] = Brush(value ? "#CAD2DC" : "#3A404B");
-        Resources["CardBrush"] = Brush(value ? "#E9EEF4" : "#242830"); Resources["AccentBrush"] = Brush(value ? "#147D62" : "#7EE3BA");
+        Resources["SurfaceBrush"]=Brush("#070709"); Resources["TextBrush"]=Brush("#F7F7FA");
+        Resources["MutedBrush"]=Brush("#ADB0BA"); Resources["LineBrush"]=Brush("#28282E");
+        Resources["CardBrush"]=Brush("#1B1B20"); Resources["AccentBrush"]=Brush("#65E6B4");
     }
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
     private void UpdateTray(string text)
@@ -325,7 +327,7 @@ public partial class MainWindow : Window
         try {
             Directory.CreateDirectory(smokeOutput!);
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            if (ActualWidth != 340 || Details.Visibility != Visibility.Visible) throw new Exception($"Initial sign-in panel is clipped: {ActualWidth}");
+            if (ActualWidth != 320 || Details.Visibility != Visibility.Visible) throw new Exception($"Initial sign-in panel is clipped: {ActualWidth}");
             Capture("login.png");
             usage = DemoUsage(); signedIn = true;
             UpdateTray("84");
@@ -338,13 +340,28 @@ public partial class MainWindow : Window
                 if (bottom - top + 1 < 26) throw new Exception($"Tray digits too small: {bottom - top + 1}px");
                 iconBitmap.Save(Path.Combine(smokeOutput!, "tray-84.png"));
             }
-            ApplyTheme(false); SetExpanded(false); Render(); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            if (Percent.Text != "86%" || Width != 190 || Details.Visibility != Visibility.Collapsed || !tray.Visible) throw new Exception("Compact view / tray");
+            SetExpanded(false); Render(); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            if (Percent.Text != "86%" || Width != 174 || Details.Visibility != Visibility.Collapsed || !tray.Visible) throw new Exception("Compact view / tray");
             Capture("compact.png");
-            if (!IsVisible || LimitCards.Children.Count != 0 || !Countdown.Text.Contains("时")) throw new Exception("常驻胶囊或中文倒计时异常");
+            if (!IsVisible || LimitCards.Children.Count != 0 || !Countdown.Text.Contains(":")) throw new Exception("常驻胶囊或中文倒计时异常");
             SetExpanded(true); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            if (LimitCards.Children.Count != 3 || Width != 340 || Details.Visibility != Visibility.Visible) throw new Exception("Details");
+            if (LimitCards.Children.Count != 3 || Width != 320 || Details.Visibility != Visibility.Visible) throw new Exception("Details");
             Capture("expanded.png");
+            ToggleSettings(this,new()); UpdateLayout(); Capture("settings.png");
+            SetExpanded(false);
+            Left=SystemParameters.WorkArea.Left+40; Top=SystemParameters.WorkArea.Top+10;
+            var original=new Point(Left,Top);
+            for(int k=0;k<3;k++){
+                SetExpanded(true); ToggleSettings(this,new()); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                SaveSettings(); SetExpanded(false); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                if(Math.Abs(Left-original.X)>1||Math.Abs(Top-original.Y)>1||Math.Abs(settings.Top!.Value-original.Y)>1)throw new Exception("位置漂移");
+            }
+            if(Tone(10,false)!=Palette()[2]||Tone(0,true)!=Palette()[3]||Tone(5,true)==Tone(10,true))throw new Exception("渐变");
+            UpdatePin(true);SaveSettings();if(Topmost||!settings.Pinned)throw new Exception("全屏暂停");
+            UpdatePin(false);if(!Topmost)throw new Exception("退出全屏");
+            var old=usage; usage=usage! with {Windows=new(){new("Codex · 5 小时",5,DateTimeOffset.UtcNow.AddMinutes(34).ToUnixTimeSeconds(),18000)}};
+            Render();Capture("warning.png"); usage=usage with{Windows=new(){usage.Windows[0] with {Remaining=0}}};Render();Capture("empty.png"); SetColor(2,"#EEAA11");if(storage.Read<Settings>("settings.json")?.WarnColor!="#EEAA11")throw new Exception("配色保存");
+            SetColor(2,"#FFB34A");usage=old;Render();SetExpanded(true);
             if (FindName("FloatingCheck") is not null) throw new Exception("Floating window switch should be removed");
             ShowPanel(); SetExpanded(false); if (!IsVisible) throw new Exception("收起时应保留胶囊");
             ShowPanel(); if (!IsVisible || !expanded) throw new Exception("Tray click should restore the details panel");
@@ -359,14 +376,14 @@ public partial class MainWindow : Window
             if (storage.Read<Settings>("settings.json")?.RefreshMinutes != 3) throw new Exception("3-minute interval was not saved");
             interval.SelectedIndex = 2;
             if (storage.Read<Settings>("settings.json")?.RefreshMinutes != 5) throw new Exception("Interval preference was not restored");
-            ApplyTheme(true); Render(); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); Capture("light.png");
+            ToggleSettings(this,new()); Render(); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); Capture("light.png");
             usage = usage! with { FetchedAt = DateTimeOffset.UtcNow.AddHours(-1) }; Render();
             if (!Countdown.Text.StartsWith("! ")) throw new Exception("Stale indicator");
             PinnedCheck.IsChecked = false; PinChanged(this, new()); if (Topmost) throw new Exception("Unpin");
             HideClick(this, new()); if (IsVisible) throw new Exception("Hide"); ShowPanel(); if (!IsVisible) throw new Exception("Restore");
             SetExpanded(false); SaveSettings();
             var saved = storage.Read<Settings>("settings.json"); if (saved?.WindowIndex != 1 || saved.Pinned) throw new Exception("Preferences persistence");
-            File.WriteAllText(Path.Combine(smokeOutput!, "smoke-result.txt"), "PASS: initial sign-in width, large tray digits, persistent pill, compact, expand, three limit cards, select limit, auto-refresh interval, light/dark render, stale indicator, pin, hide/restore, settings persistence, tray.\n");
+            File.WriteAllText(Path.Combine(smokeOutput!, "smoke-result.txt"), "PASS: initial sign-in width, large tray digits, persistent pill, compact, expand, three limit cards, select limit, auto-refresh interval, settings render, stale indicator, pin, hide/restore, settings persistence, tray.\n");
             Close();
         } catch (Exception e) { File.WriteAllText(Path.Combine(smokeOutput!, "smoke-result.txt"), e.ToString()); System.Windows.Application.Current.Shutdown(1); }
     }

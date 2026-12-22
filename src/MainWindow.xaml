@@ -1,5 +1,5 @@
 <Window x:Class="CodexUsage.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Codex 额度" Width="190" SizeToContent="Height"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Codex 额度" Width="174" SizeToContent="Height"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False"
         FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True">
   <Window.Resources>
@@ -8,9 +8,9 @@
     <SolidColorBrush x:Key="CardBrush" Color="#242830"/><SolidColorBrush x:Key="AccentBrush" Color="#7EE3BA"/>
     <Style TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="Background" Value="{DynamicResource CardBrush}"/>
-      <Setter Property="Padding" Value="12,8"/><Setter Property="Margin" Value="0,0,6,6"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="11,6"/><Setter Property="Margin" Value="0,0,6,6"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Border x:Name="ButtonBorder" Background="{TemplateBinding Background}" CornerRadius="7" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+        <Border x:Name="ButtonBorder" Background="{TemplateBinding Background}" CornerRadius="11" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
           <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
         </Border>
         <ControlTemplate.Triggers>
@@ -20,31 +20,55 @@
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
-    <Style TargetType="CheckBox"><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="Margin" Value="0,5,0,5"/></Style>
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="Margin" Value="0,5,6,5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+        <DockPanel Background="Transparent">
+          <Border DockPanel.Dock="Right" x:Name="Track" Width="30" Height="17" CornerRadius="9" Background="#42434B">
+            <Ellipse x:Name="Knob" Width="13" Height="13" Margin="2" Fill="#EAEAEE" HorizontalAlignment="Left"/>
+          </Border>
+          <ContentPresenter VerticalAlignment="Center"/>
+        </DockPanel>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsChecked" Value="True">
+            <Setter TargetName="Track" Property="Background" Value="#65E6B4"/>
+            <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+            <Setter TargetName="Knob" Property="Fill" Value="#0A3023"/>
+          </Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="Opacity" Value="0.8"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
   </Window.Resources>
-  <Border x:Name="Shell" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="17">
+  <Border x:Name="Shell" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="18">
     <StackPanel>
-      <Border x:Name="Handle" Background="Transparent" Padding="10,7" Cursor="Hand" ToolTip="点击查看详情，拖动可移动，右键打开菜单"
+      <Border x:Name="Handle" Background="Transparent" Padding="12,0" Cursor="Hand" ToolTip="点击查看详情，拖动可移动，右键打开菜单"
               MouseLeftButtonDown="HandleDown" MouseMove="HandleMove" MouseLeftButtonUp="HandleUp" Focusable="True"
               KeyDown="HandleKey" AutomationProperties.Name="展开或收起额度详情">
         <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="18"/></Grid.ColumnDefinitions>
-          <TextBlock Text="◉" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" FontSize="15"/>
-          <TextBlock x:Name="Percent" Grid.Column="1" Text="登录" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
-          <TextBlock x:Name="Countdown" Grid.Column="2" Text="" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="5,0" FontSize="12"/>
-          <TextBlock x:Name="Chevron" Grid.Column="3" Text="⌄" HorizontalAlignment="Right" Foreground="{DynamicResource MutedBrush}"/>
+          <Grid x:Name="Mini" Height="34">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="47"/><ColumnDefinition Width="1"/><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <ContentControl x:Name="MiniRing" VerticalAlignment="Center"/>
+            <TextBlock x:Name="Percent" Grid.Column="1" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <Border Grid.Column="2" Height="14" Background="#434347"/>
+            <Path Grid.Column="3" Data="M 6,0 A 6,6 0 1 1 5.99,0 M 6,2.6 L 6,6 8.5,7.5" Stroke="#B9BBC4" StrokeThickness="1.25" HorizontalAlignment="Center" VerticalAlignment="Center" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            <TextBlock x:Name="Countdown" Grid.Column="4" Foreground="#DBDBE0" FontWeight="Medium" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          </Grid>
+          <Grid x:Name="PanelTitle" Visibility="Collapsed" Height="45" Margin="5,0">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock Text="Codex" FontWeight="SemiBold" FontSize="16"/>
+              <TextBlock x:Name="PlanLabel" Margin="9,4,0,0" FontSize="11" Foreground="{DynamicResource AccentBrush}"/>
+            </StackPanel>
+            <Path Data="M 0,6 L 6,0 12,6" StrokeThickness="1.6" Stroke="#AAAAAF" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+          </Grid>
         </Grid>
       </Border>
       <ScrollViewer x:Name="Details" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" MaxHeight="650">
-        <StackPanel Margin="16,5,16,14">
-          <Grid Margin="0,2,0,12">
-            <TextBlock Text="Codex 额度" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
-            <TextBlock x:Name="PlanLabel" HorizontalAlignment="Right" Foreground="{DynamicResource AccentBrush}" FontSize="11"/>
-          </Grid>
-          <TextBlock x:Name="AccountLabel" Text="随时查看剩余额度和重置倒计时" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,0,0,12"/>
+        <StackPanel Margin="12,0,12,10">
           <StackPanel x:Name="LimitCards"/>
-          <TextBlock x:Name="CreditsLabel" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
-          <TextBlock x:Name="StatusLabel" Text="请使用 ChatGPT 账号登录以查看额度。" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,10"/>
+          <TextBlock x:Name="StatusLabel" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="5,3,3,8"/>
           <StackPanel x:Name="LoginPanel" Visibility="Collapsed" Margin="0,0,0,10">
             <TextBlock Text="在浏览器中输入以下验证码" Foreground="{DynamicResource MutedBrush}"/>
             <TextBox x:Name="DeviceCodeText" IsReadOnly="True" FontSize="22" FontWeight="SemiBold" HorizontalContentAlignment="Center" Background="{DynamicResource CardBrush}" Foreground="{DynamicResource TextBrush}" BorderThickness="0" Padding="10" Margin="0,8" AutomationProperties.Name="ChatGPT 设备验证码"/>
@@ -54,23 +78,37 @@
           <WrapPanel>
             <Button x:Name="SignInButton" Content="使用 ChatGPT 登录" Click="SignIn"/>
             <Button x:Name="RefreshButton" Content="刷新" Click="RefreshClick" Visibility="Collapsed"/>
-            <Button x:Name="ResetButton" Content="使用重置次数" Click="ResetClick" Visibility="Collapsed"/>
+            <Button x:Name="SettingsToggle" Content="外观与设置" Click="ToggleSettings"/>
           </WrapPanel>
-          <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,8,0,10"/>
+          <StackPanel x:Name="Preferences" Visibility="Collapsed" Margin="4,4,0,0">
+          <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,0,0,10"/>
+          <TextBlock Text="额度颜色" FontWeight="SemiBold"/>
+          <UniformGrid Columns="4" Margin="0,8,0,5">
+            <Button x:Name="PrimarySwatch" Tag="0" Click="PickColor" Padding="4,7"/>
+            <Button x:Name="WeeklySwatch" Tag="1" Click="PickColor" Padding="4,7"/>
+            <Button x:Name="WarnSwatch" Tag="2" Click="PickColor" Padding="4,7"/>
+            <Button x:Name="EmptySwatch" Tag="3" Click="PickColor" Padding="4,7"/>
+          </UniformGrid>
+          <TextBlock Text="点击色块更换颜色，剩余 10% 起逐渐变色" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="0,0,0,8"/>
           <CheckBox x:Name="PinnedCheck" Content="窗口置顶" Click="PinChanged"/>
-          <CheckBox x:Name="NotifyCheck" Content="额度变动或重置时通知我" Click="NotifyChanged"/>
+          <CheckBox x:Name="FullscreenCheck" Content="全屏时暂停置顶，退出全屏后恢复" Click="PinChanged"/>
+          <CheckBox x:Name="NotifyCheck" Content="仅在剩余 10% 和重置时通知" Click="NotifyChanged"/>
           <CheckBox x:Name="StartupCheck" Content="开机自动启动" Click="StartupChanged"/>
           <WrapPanel VerticalAlignment="Center" Margin="0,6,0,0">
-            <TextBlock Text="自动刷新间隔" VerticalAlignment="Center" Margin="0,0,6,0"/>
-            <ComboBox x:Name="IntervalBox" Width="90" AutomationProperties.Name="自动刷新间隔" SelectionChanged="IntervalChanged">
+            <TextBlock Text="自动刷新间隔" VerticalAlignment="Center" Width="190"/>
+            <ComboBox x:Name="IntervalBox" Width="90" FontSize="12" AutomationProperties.Name="自动刷新间隔" SelectionChanged="IntervalChanged">
               <ComboBoxItem Content="1 分钟" Tag="1"/><ComboBoxItem Content="3 分钟" Tag="3"/><ComboBoxItem Content="5 分钟" Tag="5"/>
               <ComboBoxItem Content="10 分钟" Tag="10"/><ComboBoxItem Content="15 分钟" Tag="15"/><ComboBoxItem Content="30 分钟" Tag="30"/><ComboBoxItem Content="60 分钟" Tag="60"/>
             </ComboBox>
 
           </WrapPanel>
           <TextBlock Text="解锁 Windows 或网络恢复时也会刷新。" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="0,6,0,12"/>
+          <TextBlock x:Name="AccountLabel" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="0,0,0,4"/>
+          <TextBlock x:Name="CreditsLabel" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+          <Button x:Name="ResetButton" Content="使用重置次数" HorizontalAlignment="Left" Click="ResetClick" Visibility="Collapsed"/>
           <WrapPanel><Button Content="隐藏到托盘" Click="HideClick"/><Button x:Name="SignOutButton" Content="退出登录" Click="SignOut" Visibility="Collapsed"/><Button Content="退出" Click="ExitClick"/></WrapPanel>
           <TextBlock Text="非官方工具 · v0.1.6 中文版" Foreground="{DynamicResource MutedBrush}" FontSize="10"/>
+          </StackPanel>
         </StackPanel>
       </ScrollViewer>
     </StackPanel>

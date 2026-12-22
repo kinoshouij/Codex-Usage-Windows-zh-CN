@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace CodexUsage;
 
-public record LimitWindow(string Name, int Remaining, long? ResetAt, long? Seconds);
+public record LimitWindow(string Name, int Remaining, long? ResetAt, long? Seconds, bool LowSeen = false);
 public record Usage(string Plan, List<LimitWindow> Windows, int Resets, string? Balance, DateTimeOffset FetchedAt, long? ResetExpiry = null)
 {
     public static Usage Parse(string json)
@@ -50,13 +50,28 @@ public record Usage(string Plan, List<LimitWindow> Windows, int Resets, string? 
         var span = TimeSpan.FromSeconds(seconds);
         return span.TotalDays >= 1 ? $"{(int)span.TotalDays}天{span.Hours}时" : span.TotalHours >= 1 ? $"{span.Hours}时{span.Minutes}分" : $"{Math.Max(1, span.Minutes)}分";
     }
-    public static int? Change(int? previous, int current) => previous is null || previous == current ? null : current - previous;
-    // Remind once per reset: a window whose reset time passed since the previous reading. Readings older than a day are stale data, not a fresh event.
-    public static List<string> ResetReminders(Usage? previous, Usage updated, long now)
+    // Save the latch with the reading so restarts and small corrections cannot repeat a warning.
+    public static List<string> Reminders(Usage? previous, Usage updated, long now, bool manualReset = false)
     {
-        if (previous == null || now - previous.FetchedAt.ToUnixTimeSeconds() > 86400) return new();
-        return previous.Windows.Where(w => w.ResetAt is long at && at <= now)
-            .Select(w => updated.Windows.FirstOrDefault(n => n.Name == w.Name) is LimitWindow fresh ? $"{w.Name} 已重置 · 可用 {fresh.Remaining}%" : $"{w.Name} 已重置").ToList();
+        var messages = new List<string>();
+        for (var i = 0; i < updated.Windows.Count; i++)
+        {
+            var fresh = updated.Windows[i];
+            var old = previous?.Windows.FirstOrDefault(w => w.Name == fresh.Name);
+            var reset = (manualReset && old != null && fresh.Remaining > old.Remaining) || old?.ResetAt is long at && at <= now &&
+                (fresh.ResetAt > now || (fresh.ResetAt == null && fresh.Remaining > old.Remaining));
+            var seen = !reset && old != null && (old.LowSeen || old.Remaining <= 10);
+            updated.Windows[i] = fresh with { LowSeen = seen || fresh.Remaining <= 10 };
+            if (old == null) continue;
+            if (reset)
+            {
+                if (now - previous!.FetchedAt.ToUnixTimeSeconds() <= 86400)
+                    messages.Add($"{fresh.Name} 已重置 · 可用 {fresh.Remaining}%");
+            }
+            else if (!seen && old.Remaining > 10 && fresh.Remaining <= 10)
+                messages.Add($"{fresh.Name} 剩余 {fresh.Remaining}%");
+        }
+        return messages;
     }
     public static string ResetOutcome(string json)
     {
