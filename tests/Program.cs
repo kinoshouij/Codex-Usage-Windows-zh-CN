@@ -10,6 +10,8 @@ void Check(bool value, string name) { if (!value) throw new Exception(name); che
 void Reject(Action action, string name) { try { action(); } catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException) { checks++; return; } throw new Exception(name); }
 const string payload = """{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":14,"limit_window_seconds":18000,"reset_at":2000000000},"secondary_window":{"used_percent":44.5,"limit_window_seconds":604800}},"additional_rate_limits":[{"metered_feature":"codex_bengalfox","limit_name":"Spark","rate_limit":{"primary_window":{"used_percent":120,"limit_window_seconds":86400},"secondary_window":{"used_percent":-1}}}],"rate_limit_reset_credits":{"available_count":2},"credits":{"balance":"5"}}""";
 var usage = Usage.Parse(payload);
+Check(usage.Windows[0].Name == "Codex · 5 小时" && usage.Windows[1].Name == "Codex · 每周", "Chinese window names");
+Check(Usage.Countdown(8200, DateTimeOffset.FromUnixTimeSeconds(1000)) == "2时0分", "Chinese hours");
 Check(usage.Windows.Count == 4, "Preserve all core and Spark windows");
 Check(usage.Windows[0].Remaining == 86 && usage.Windows[1].Remaining == 56, "Remaining and half-up rounding");
 Check(usage.Windows[2].Remaining == 0 && usage.Windows[3].Remaining == 100, "Clamp percentages");
@@ -18,14 +20,14 @@ var optional = Usage.Parse("""{"rate_limit":{"primary_window":{"used_percent":0,
 Check(optional.Windows[0].ResetAt == null && optional.Windows[0].Remaining == 100, "Null optional fields");
 Reject(() => Usage.Parse("{}"), "Missing limits must fail");
 Reject(() => Usage.Parse("""{"rate_limit":{"primary_window":{}}}"""), "Missing percentage must fail");
-Check(Usage.Countdown(2000000000, DateTimeOffset.FromUnixTimeSeconds(2000000000 - 198000)) == "2d 7h", "Countdown");
+Check(Usage.Countdown(2000000000, DateTimeOffset.FromUnixTimeSeconds(2000000000 - 198000)) == "2天7时", "Countdown");
 Check(Usage.Countdown(null, DateTimeOffset.UtcNow) == "—", "Unknown countdown");
-Check(Usage.Countdown(1, DateTimeOffset.UtcNow) == "due", "Expired data does not invent a new allowance");
+Check(Usage.Countdown(1, DateTimeOffset.UtcNow) == "待刷新", "Expired data does not invent a new allowance");
 Check(Usage.Change(null, 86) == null && Usage.Change(86, 86) == null && Usage.Change(86, 85) == -1, "Change notifications");
 var beforeReset = new Usage("pro", new() { new("Codex · Primary", 12, 1000, 18000) }, 0, null, DateTimeOffset.FromUnixTimeSeconds(900));
 var afterReset = new Usage("pro", new() { new("Codex · Primary", 100, 2000, 18000) }, 0, null, DateTimeOffset.FromUnixTimeSeconds(1000));
 Check(Usage.ResetReminders(null, afterReset, 1000).Count == 0, "No reset reminder without a previous reading");
-Check(Usage.ResetReminders(beforeReset, afterReset, 1000).Single().Contains("Codex · Primary reset") && Usage.ResetReminders(beforeReset, afterReset, 1000).Single().Contains("100% available"), "Reset reminder names the window and the restored allowance");
+Check(Usage.ResetReminders(beforeReset, afterReset, 1000).Single().Contains("Codex · Primary 已重置") && Usage.ResetReminders(beforeReset, afterReset, 1000).Single().Contains("可用 100%"), "Reset reminder names the window and the restored allowance");
 Check(Usage.ResetReminders(new Usage("pro", new() { new("Codex · Primary", 12, 5000, 18000) }, 0, null, DateTimeOffset.FromUnixTimeSeconds(1000)), afterReset, 1000).Count == 0, "No reset reminder before the reset time");
 Check(Usage.ResetReminders(new Usage("pro", new() { new("Codex · Primary", 12, 1000, 18000) }, 0, null, DateTimeOffset.FromUnixTimeSeconds(1000 - 172800)), afterReset, 1000).Count == 0, "No reset reminder from a stale reading");
 const string creditsJson = """{"credits":[{"id":"c1","status":"available","expires_at":"2026-07-17T00:00:00Z"},{"id":"c2","status":"redeemed","expires_at":"2026-06-01T00:00:00Z"},{"id":"c3","status":"available","expires_at":"not-a-date"},{"id":"c4","status":"available","expires_at":"2026-06-20T12:30:00Z"}],"available_count":3}""";

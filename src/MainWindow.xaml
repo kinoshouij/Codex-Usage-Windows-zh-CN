@@ -1,7 +1,7 @@
 <Window x:Class="CodexUsage.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Codex Usage" Width="190" SizeToContent="Height"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Codex 额度" Width="190" SizeToContent="Height"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False"
-        FontFamily="Segoe UI" FontSize="13" Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True">
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True">
   <Window.Resources>
     <SolidColorBrush x:Key="SurfaceBrush" Color="#191C21"/><SolidColorBrush x:Key="TextBrush" Color="#F2F5FA"/>
     <SolidColorBrush x:Key="MutedBrush" Color="#A7B0BD"/><SolidColorBrush x:Key="LineBrush" Color="#3A404B"/>
@@ -24,13 +24,13 @@
   </Window.Resources>
   <Border x:Name="Shell" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="17">
     <StackPanel>
-      <Border x:Name="Handle" Background="Transparent" Padding="10,7" Cursor="Hand" ToolTip="Click for details · drag to move · right-click for menu"
+      <Border x:Name="Handle" Background="Transparent" Padding="10,7" Cursor="Hand" ToolTip="点击查看详情，拖动可移动，右键打开菜单"
               MouseLeftButtonDown="HandleDown" MouseMove="HandleMove" MouseLeftButtonUp="HandleUp" Focusable="True"
-              KeyDown="HandleKey" AutomationProperties.Name="Toggle usage details">
+              KeyDown="HandleKey" AutomationProperties.Name="展开或收起额度详情">
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="18"/></Grid.ColumnDefinitions>
           <TextBlock Text="◉" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" FontSize="15"/>
-          <TextBlock x:Name="Percent" Grid.Column="1" Text="Sign in" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          <TextBlock x:Name="Percent" Grid.Column="1" Text="登录" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
           <TextBlock x:Name="Countdown" Grid.Column="2" Text="" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="5,0" FontSize="12"/>
           <TextBlock x:Name="Chevron" Grid.Column="3" Text="⌄" HorizontalAlignment="Right" Foreground="{DynamicResource MutedBrush}"/>
         </Grid>
@@ -38,39 +38,39 @@
       <ScrollViewer x:Name="Details" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" MaxHeight="650">
         <StackPanel Margin="16,5,16,14">
           <Grid Margin="0,2,0,12">
-            <TextBlock Text="CODEX USAGE" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+            <TextBlock Text="Codex 额度" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
             <TextBlock x:Name="PlanLabel" HorizontalAlignment="Right" Foreground="{DynamicResource AccentBrush}" FontSize="11"/>
           </Grid>
-          <TextBlock x:Name="AccountLabel" Text="Your limits, always in view." Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,0,0,12"/>
+          <TextBlock x:Name="AccountLabel" Text="随时查看剩余额度和重置倒计时" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,0,0,12"/>
           <StackPanel x:Name="LimitCards"/>
           <TextBlock x:Name="CreditsLabel" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
-          <TextBlock x:Name="StatusLabel" Text="Sign in securely with your ChatGPT account." TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,10"/>
+          <TextBlock x:Name="StatusLabel" Text="请使用 ChatGPT 账号登录以查看额度。" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,10"/>
           <StackPanel x:Name="LoginPanel" Visibility="Collapsed" Margin="0,0,0,10">
-            <TextBlock Text="Enter this code in your browser:" Foreground="{DynamicResource MutedBrush}"/>
-            <TextBox x:Name="DeviceCodeText" IsReadOnly="True" FontSize="22" FontWeight="SemiBold" HorizontalContentAlignment="Center" Background="{DynamicResource CardBrush}" Foreground="{DynamicResource TextBrush}" BorderThickness="0" Padding="10" Margin="0,8" AutomationProperties.Name="ChatGPT device code"/>
-            <WrapPanel><Button Content="Copy code" Click="CopyCode"/><Button Content="Open browser" Click="OpenLoginBrowser"/><Button Content="Cancel" Click="CancelLogin"/></WrapPanel>
-            <TextBlock Text="If prompted, enable device code authorization in ChatGPT Settings → Security." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" FontSize="11"/>
+            <TextBlock Text="在浏览器中输入以下验证码" Foreground="{DynamicResource MutedBrush}"/>
+            <TextBox x:Name="DeviceCodeText" IsReadOnly="True" FontSize="22" FontWeight="SemiBold" HorizontalContentAlignment="Center" Background="{DynamicResource CardBrush}" Foreground="{DynamicResource TextBrush}" BorderThickness="0" Padding="10" Margin="0,8" AutomationProperties.Name="ChatGPT 设备验证码"/>
+            <WrapPanel><Button Content="复制验证码" Click="CopyCode"/><Button Content="打开浏览器" Click="OpenLoginBrowser"/><Button Content="取消" Click="CancelLogin"/></WrapPanel>
+            <TextBlock Text="如有提示，请在 ChatGPT 的“设置 → 安全”中开启设备代码授权。" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" FontSize="11"/>
           </StackPanel>
           <WrapPanel>
-            <Button x:Name="SignInButton" Content="Sign in with ChatGPT" Click="SignIn"/>
-            <Button x:Name="RefreshButton" Content="Refresh" Click="RefreshClick" Visibility="Collapsed"/>
-            <Button x:Name="ResetButton" Content="Use reset" Click="ResetClick" Visibility="Collapsed"/>
+            <Button x:Name="SignInButton" Content="使用 ChatGPT 登录" Click="SignIn"/>
+            <Button x:Name="RefreshButton" Content="刷新" Click="RefreshClick" Visibility="Collapsed"/>
+            <Button x:Name="ResetButton" Content="使用重置次数" Click="ResetClick" Visibility="Collapsed"/>
           </WrapPanel>
           <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,8,0,10"/>
-          <CheckBox x:Name="PinnedCheck" Content="Always on top" Click="PinChanged"/>
-          <CheckBox x:Name="NotifyCheck" Content="Notify on usage changes and resets" Click="NotifyChanged"/>
-          <CheckBox x:Name="StartupCheck" Content="Start with Windows" Click="StartupChanged"/>
+          <CheckBox x:Name="PinnedCheck" Content="窗口置顶" Click="PinChanged"/>
+          <CheckBox x:Name="NotifyCheck" Content="额度变动或重置时通知我" Click="NotifyChanged"/>
+          <CheckBox x:Name="StartupCheck" Content="开机自动启动" Click="StartupChanged"/>
           <WrapPanel VerticalAlignment="Center" Margin="0,6,0,0">
-            <TextBlock Text="Auto-refresh every" VerticalAlignment="Center" Margin="0,0,6,0"/>
-            <ComboBox x:Name="IntervalBox" Width="72" AutomationProperties.Name="Auto-refresh interval" SelectionChanged="IntervalChanged">
-              <ComboBoxItem Content="1 min" Tag="1"/><ComboBoxItem Content="3 min" Tag="3"/><ComboBoxItem Content="5 min" Tag="5"/>
-              <ComboBoxItem Content="10 min" Tag="10"/><ComboBoxItem Content="15 min" Tag="15"/><ComboBoxItem Content="30 min" Tag="30"/><ComboBoxItem Content="60 min" Tag="60"/>
+            <TextBlock Text="自动刷新间隔" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <ComboBox x:Name="IntervalBox" Width="90" AutomationProperties.Name="自动刷新间隔" SelectionChanged="IntervalChanged">
+              <ComboBoxItem Content="1 分钟" Tag="1"/><ComboBoxItem Content="3 分钟" Tag="3"/><ComboBoxItem Content="5 分钟" Tag="5"/>
+              <ComboBoxItem Content="10 分钟" Tag="10"/><ComboBoxItem Content="15 分钟" Tag="15"/><ComboBoxItem Content="30 分钟" Tag="30"/><ComboBoxItem Content="60 分钟" Tag="60"/>
             </ComboBox>
-            <TextBlock Text="plus unlock and reconnect" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource MutedBrush}" FontSize="11"/>
+
           </WrapPanel>
-          <TextBlock Text="Refresh also happens on Windows unlock and network reconnect." TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="0,6,0,12"/>
-          <WrapPanel><Button Content="Hide to tray" Click="HideClick"/><Button x:Name="SignOutButton" Content="Sign out" Click="SignOut" Visibility="Collapsed"/><Button Content="Exit" Click="ExitClick"/></WrapPanel>
-          <TextBlock Text="Unofficial companion · v0.1.6" Foreground="{DynamicResource MutedBrush}" FontSize="10"/>
+          <TextBlock Text="解锁 Windows 或网络恢复时也会刷新。" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" FontSize="11" Margin="0,6,0,12"/>
+          <WrapPanel><Button Content="隐藏到托盘" Click="HideClick"/><Button x:Name="SignOutButton" Content="退出登录" Click="SignOut" Visibility="Collapsed"/><Button Content="退出" Click="ExitClick"/></WrapPanel>
+          <TextBlock Text="非官方工具 · v0.1.6 中文版" Foreground="{DynamicResource MutedBrush}" FontSize="10"/>
         </StackPanel>
       </ScrollViewer>
     </StackPanel>

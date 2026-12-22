@@ -18,7 +18,7 @@ public record Usage(string Plan, List<LimitWindow> Windows, int Resets, string? 
         if (root.TryGetProperty("additional_rate_limits", out var extras) && extras.ValueKind == JsonValueKind.Array)
             foreach (var item in extras.EnumerateArray())
                 if (item.TryGetProperty("rate_limit", out var limits) && limits.ValueKind == JsonValueKind.Object)
-                    AddWindows(limits, Text(item, "limit_name") ?? Text(item, "metered_feature") ?? "Additional", windows);
+                    AddWindows(limits, Text(item, "limit_name") ?? Text(item, "metered_feature") ?? "额外额度", windows);
         int resets = 0;
         if (root.TryGetProperty("rate_limit_reset_credits", out var credits) && credits.ValueKind == JsonValueKind.Object)
             resets = (int)Math.Clamp(Number(credits, "available_count") ?? 0, 0, int.MaxValue);
@@ -34,7 +34,7 @@ public record Usage(string Plan, List<LimitWindow> Windows, int Resets, string? 
             if (!w.TryGetProperty("used_percent", out var p) || !p.TryGetDouble(out var used) || !double.IsFinite(used))
                 throw new FormatException("A limit does not contain a valid usage percentage.");
             var seconds = Number(w, "limit_window_seconds");
-            var label = seconds switch { >= 518400 and <= 691200 => "Weekly", >= 72000 and <= 100800 => "Daily", > 0 => $"{seconds / 3600d:0.#}h", _ => key == "primary_window" ? "Primary" : "Secondary" };
+            var label = seconds switch { >= 518400 and <= 691200 => "每周", >= 72000 and <= 100800 => "每日", > 0 => $"{seconds / 3600d:0.#} 小时", _ => key == "primary_window" ? "主要额度" : "次要额度" };
             var reset = Number(w, "reset_at");
             if (reset is < 0 or > 253402300799) throw new FormatException("Invalid reset time.");
             windows.Add(new($"{name} · {label}", (int)Math.Floor(Math.Clamp(100 - used, 0, 100) + .5), reset, seconds));
@@ -46,9 +46,9 @@ public record Usage(string Plan, List<LimitWindow> Windows, int Resets, string? 
     {
         if (resetAt is null) return "—";
         var seconds = resetAt.Value - now.ToUnixTimeSeconds();
-        if (seconds <= 0) return "due";
+        if (seconds <= 0) return "待刷新";
         var span = TimeSpan.FromSeconds(seconds);
-        return span.TotalDays >= 1 ? $"{(int)span.TotalDays}d {span.Hours}h" : span.TotalHours >= 1 ? $"{span.Hours}h {span.Minutes}m" : $"{Math.Max(1, span.Minutes)}m";
+        return span.TotalDays >= 1 ? $"{(int)span.TotalDays}天{span.Hours}时" : span.TotalHours >= 1 ? $"{span.Hours}时{span.Minutes}分" : $"{Math.Max(1, span.Minutes)}分";
     }
     public static int? Change(int? previous, int current) => previous is null || previous == current ? null : current - previous;
     // Remind once per reset: a window whose reset time passed since the previous reading. Readings older than a day are stale data, not a fresh event.
@@ -56,7 +56,7 @@ public record Usage(string Plan, List<LimitWindow> Windows, int Resets, string? 
     {
         if (previous == null || now - previous.FetchedAt.ToUnixTimeSeconds() > 86400) return new();
         return previous.Windows.Where(w => w.ResetAt is long at && at <= now)
-            .Select(w => updated.Windows.FirstOrDefault(n => n.Name == w.Name) is LimitWindow fresh ? $"{w.Name} reset · {fresh.Remaining}% available" : $"{w.Name} has reset").ToList();
+            .Select(w => updated.Windows.FirstOrDefault(n => n.Name == w.Name) is LimitWindow fresh ? $"{w.Name} 已重置 · 可用 {fresh.Remaining}%" : $"{w.Name} 已重置").ToList();
     }
     public static string ResetOutcome(string json)
     {

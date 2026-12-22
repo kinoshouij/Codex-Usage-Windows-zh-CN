@@ -40,25 +40,26 @@ public partial class MainWindow : Window
         this.storage = storage; this.demo = demo; this.smokeOutput = smokeOutput;
         api = new(storage);
         InitializeComponent();
+        SizeChanged += (_, _) => { if (IsLoaded && double.IsFinite(Left) && double.IsFinite(Top)) Dispatcher.BeginInvoke(KeepVisible); };
         try { settings = storage.Read<Settings>("settings.json") ?? new(); var session = storage.LoadSession(); signedIn = session != null; if (session != null) { usage = storage.Read<Usage>("usage.json"); pendingReset = storage.HasPendingReset(session.AccountId); } }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or CryptographicException) { error = "Could not load saved data. Sign out, then sign in again."; recovery = true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or CryptographicException) { error = "无法读取保存的数据，请退出登录后重新登录。"; recovery = true; }
         Topmost = settings.Pinned; PinnedCheck.IsChecked = settings.Pinned;
         NotifyCheck.IsChecked = settings.Notify;
         IntervalBox.SelectedIndex = ClampIntervalIndex(settings.RefreshMinutes);
         using (var key = Registry.CurrentUser.OpenSubKey(RunKey)) StartupCheck.IsChecked = key?.GetValue("CodexUsage") != null;
         ApplyTheme(IsLightTheme());
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Show / hide", null, (_, _) => { if (IsVisible) Hide(); else ShowPanel(); });
-        menu.Items.Add("Refresh now", null, async (_, _) => await Refresh("manual"));
-        menu.Items.Add("Move near taskbar", null, (_, _) => { Dock(); Show(); SaveSettings(); });
-        menu.Items.Add("Exit", null, (_, _) => Close());
+        menu.Items.Add("显示或隐藏", null, (_, _) => { if (IsVisible) Hide(); else ShowPanel(); });
+        menu.Items.Add("立即刷新", null, async (_, _) => await Refresh("manual"));
+        menu.Items.Add("移到任务栏旁", null, (_, _) => { Dock(); Show(); SaveSettings(); });
+        menu.Items.Add("退出", null, (_, _) => Close());
         tray.ContextMenuStrip = menu;
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) { if (IsVisible && expanded) { SetExpanded(false); } else ShowPanel(); } };
         tray.BalloonTipClicked += (_, _) => ShowPanel();
         UpdateTray("—"); tray.Visible = true;
         var context = new ContextMenu();
         void Item(string label, Action action) { var item = new MenuItem { Header = label }; item.Click += (_, _) => action(); context.Items.Add(item); }
-        Item("Refresh", async () => await Refresh("manual")); Item("Move near taskbar", () => { Dock(); SaveSettings(); }); Item("Hide to tray", Hide); Item("Exit", Close);
+        Item("刷新", async () => await Refresh("manual")); Item("移到任务栏旁", () => { Dock(); SaveSettings(); }); Item("隐藏到托盘", Hide); Item("退出", Close);
         Handle.ContextMenu = context;
         Loaded += OnLoaded;
         timer.Tick += async (_, _) => { ApplyTheme(IsLightTheme()); Render(); if (DateTimeOffset.UtcNow - lastAttempt >= TimeSpan.FromMinutes(settings.RefreshMinutes)) await Refresh("timer"); };
@@ -110,10 +111,11 @@ public partial class MainWindow : Window
         expanded = value; Details.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
         Width = value ? 340 : 190; Chevron.Text = value ? "⌃" : "⌄";
         Details.MaxHeight = Math.Max(150, Math.Min(650, SystemParameters.WorkArea.Height - 80));
+        if (value) Render(); else LimitCards.Children.Clear();
         UpdateLayout();
         Left = oldRight - ActualWidth; Top = oldBottom - ActualHeight;
         KeepVisible();
-        if (!value) Hide();
+        // 收起后保留桌面胶囊，隐藏由托盘菜单控制。
     }
     private void SaveSettings()
     {
@@ -145,14 +147,14 @@ public partial class MainWindow : Window
         }
     }
     private static int ClampIntervalIndex(int minutes) => minutes switch { <= 1 => 0, <= 3 => 1, <= 5 => 2, <= 10 => 3, <= 15 => 4, <= 30 => 5, _ => 6 };
-    private void TrySaveSettings() { try { SaveSettings(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { StatusLabel.Text = "Could not save preferences."; } }
+    private void TrySaveSettings() { try { SaveSettings(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { StatusLabel.Text = "无法保存偏好设置。"; } }
     private void StartupChanged(object sender, RoutedEventArgs e)
     {
         if (demo) { StartupCheck.IsChecked = false; return; }
         try {
             using var key = Registry.CurrentUser.CreateSubKey(RunKey);
             if (StartupCheck.IsChecked == true) key.SetValue("CodexUsage", "\"" + Environment.ProcessPath + "\""); else key.DeleteValue("CodexUsage", false);
-        } catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { StartupCheck.IsChecked = false; StatusLabel.Text = "Windows did not allow changing startup settings."; }
+        } catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { StartupCheck.IsChecked = false; StatusLabel.Text = "Windows 不允许更改开机启动设置。"; }
     }
     private void HideClick(object sender, RoutedEventArgs e) { SetExpanded(false); Hide(); }
     private void ExitClick(object sender, RoutedEventArgs e) => Close();
@@ -182,40 +184,41 @@ public partial class MainWindow : Window
         var delta = Usage.Change(previous?.Windows.FirstOrDefault()?.Remaining, updated.Windows[0].Remaining);
         usage = updated; error = null;
         storage.Log.RecordFetch(trigger, Stopwatch.GetElapsedTime(started), previous, updated, null);
-        if (settings.Notify && delta != null) tray.ShowBalloonTip(5000, "Codex usage changed", $"{updated.Windows[0].Remaining}% remaining ({delta:+0;-0}%). Resets in {Usage.Countdown(updated.Windows[0].ResetAt, DateTimeOffset.UtcNow)}.", Forms.ToolTipIcon.Info);
-        if (settings.Notify) foreach (var reminder in Usage.ResetReminders(previous, updated, DateTimeOffset.UtcNow.ToUnixTimeSeconds())) tray.ShowBalloonTip(5000, "Codex limit reset", reminder, Forms.ToolTipIcon.Info);
+        if (settings.Notify && delta != null) tray.ShowBalloonTip(5000, "Codex 额度有变动", $"{updated.Windows[0].Remaining}% 可用（{delta:+0;-0}%），距重置还有 {Usage.Countdown(updated.Windows[0].ResetAt, DateTimeOffset.UtcNow)}。", Forms.ToolTipIcon.Info);
+        if (settings.Notify) foreach (var reminder in Usage.ResetReminders(previous, updated, DateTimeOffset.UtcNow.ToUnixTimeSeconds())) tray.ShowBalloonTip(5000, "Codex 额度已重置", reminder, Forms.ToolTipIcon.Info);
     }
     private static string FriendlyError(Exception e) => e switch {
-        HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => "Session rejected. Sign out and sign in again.",
-        HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => "Too many requests. Try again later.",
-        HttpRequestException { StatusCode: not null } h => $"Service returned HTTP {(int)h.StatusCode!}. Try again later.",
-        HttpRequestException => "Offline or service unavailable. Last successful reading is shown.",
-        OperationCanceledException => "Request cancelled or timed out. Try again.",
-        CryptographicException => "Windows could not unlock saved credentials. Sign out and sign in again.",
-        IOException or UnauthorizedAccessException => "Could not save local data. Check available disk space and permissions.",
-        FormatException or JsonException or InvalidOperationException => "Unexpected service response. Refresh or sign in again.",
-        _ => "The operation failed. Please try again."
+        HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => "登录已失效，请退出后重新登录。",
+        HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => "请求过于频繁，请稍后再试。",
+        HttpRequestException { StatusCode: not null } h => $"服务返回 HTTP {(int)h.StatusCode!}，请稍后再试。",
+        HttpRequestException => "网络或服务不可用，当前显示上次获取的数据。",
+        OperationCanceledException => "请求已取消或超时，请重试。",
+        CryptographicException => "Windows 无法解密登录凭据，请退出后重新登录。",
+        IOException or UnauthorizedAccessException => "无法保存本地数据，请检查磁盘空间和权限。",
+        FormatException or JsonException or InvalidOperationException => "服务响应异常，请刷新或重新登录。",
+        _ => "操作失败，请重试。"
     };
     private void Render()
     {
         if (closing) return;
         var selected = usage?.Windows.ElementAtOrDefault(Math.Clamp(settings.WindowIndex, 0, Math.Max(0, usage.Windows.Count - 1)));
-        var stale = usage != null && (error != null || DateTimeOffset.UtcNow - usage.FetchedAt > TimeSpan.FromMinutes(16));
-        Percent.Text = selected == null ? signedIn ? "—" : "Sign in" : $"{selected.Remaining}%";
+        var stale = usage != null && (error != null || DateTimeOffset.UtcNow - usage.FetchedAt > TimeSpan.FromMinutes(Math.Max(16, settings.RefreshMinutes + 1)));
+        Percent.Text = selected == null ? signedIn ? "—" : "登录" : $"{selected.Remaining}%";
         Countdown.Text = selected == null ? "" : (stale ? "! " : "↻ ") + Usage.Countdown(selected.ResetAt, DateTimeOffset.UtcNow);
-        Handle.ToolTip = selected == null ? "Click to sign in with ChatGPT" : $"{selected.Name}: {selected.Remaining}% remaining\n{(stale ? "STALE · " : "")}{error ?? "Click for details · drag to move"}";
+        Handle.ToolTip = selected == null ? "点击使用 ChatGPT 登录" : $"{selected.Name}：剩余 {selected.Remaining}%\n{(stale ? "数据已过期 · " : "")}{error ?? "点击查看详情，拖动可移动"}";
         UpdateTray(selected == null ? "—" : stale ? "!" : selected.Remaining.ToString());
-        tray.Text = selected == null ? "Codex Usage · Sign in" : $"Codex · {selected.Remaining}% left · {Usage.Countdown(selected.ResetAt, DateTimeOffset.UtcNow)}{(stale ? " · stale" : "")}";
-        PlanLabel.Text = demo ? "DEMO DATA" : usage?.Plan.ToUpperInvariant() ?? "";
-        StatusLabel.Text = error ?? (login != null ? "Waiting for browser authorization…" : busy ? "Refreshing…" : usage != null ? $"{(stale ? "Stale · " : "")}Updated {usage.FetchedAt.LocalDateTime:g}" : "Sign in securely with your ChatGPT account.");
-        if (signedIn) AccountLabel.Text = demo ? "Preview · no account connected" : "Connected to ChatGPT";
-        CreditsLabel.Text = usage == null ? "" : $"{usage.Resets} banked resets" + (usage.ResetExpiry is long expiry ? $" · next expires {DateTimeOffset.FromUnixTimeSeconds(expiry).LocalDateTime:g}" : "") + (usage.Balance == null ? "" : $" · Credit balance: {usage.Balance}");
+        tray.Text = selected == null ? "Codex 额度 · 请登录" : $"Codex · 剩余 {selected.Remaining}% · {Usage.Countdown(selected.ResetAt, DateTimeOffset.UtcNow)}{(stale ? " · 数据已过期" : "")}";
+        if (!expanded) return;
+        PlanLabel.Text = demo ? "演示数据" : usage?.Plan.ToUpperInvariant() ?? "";
+        StatusLabel.Text = error ?? (login != null ? "等待浏览器授权…" : busy ? "正在刷新…" : usage != null ? $"{(stale ? "数据已过期 · " : "")}更新于 {usage.FetchedAt.LocalDateTime:MM月dd日 HH:mm}" : "请使用 ChatGPT 账号登录以查看额度。");
+        if (signedIn) AccountLabel.Text = demo ? "预览模式 · 未连接账号" : "已连接 ChatGPT";
+        CreditsLabel.Text = usage == null ? "" : $"可用重置次数：{usage.Resets}" + (usage.ResetExpiry is long expiry ? $" · 最近到期时间 {DateTimeOffset.FromUnixTimeSeconds(expiry).LocalDateTime:g}" : "") + (usage.Balance == null ? "" : $" · 点数余额：{usage.Balance}");
         SignInButton.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
         SignInButton.IsEnabled = !busy;
         foreach (var b in new[] { RefreshButton, ResetButton, SignOutButton }) { b.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed; b.IsEnabled = !busy && !demo; }
         SignOutButton.Visibility = signedIn || recovery ? Visibility.Visible : Visibility.Collapsed;
         ResetButton.IsEnabled = !busy && !demo && (usage?.Resets > 0 || pendingReset);
-        ResetButton.Content = pendingReset ? "Retry reset" : "Use reset";
+        ResetButton.Content = pendingReset ? "重试重置" : "使用重置次数";
         LimitCards.Children.Clear();
         if (usage == null) return;
         for (int i = 0; i < usage.Windows.Count; i++)
@@ -227,10 +230,10 @@ public partial class MainWindow : Window
             DockPanel.SetDock(amount, System.Windows.Controls.Dock.Right); row.Children.Add(amount);
             row.Children.Add(new TextBlock { Text = w.Name, TextTrimming = TextTrimming.CharacterEllipsis }); panel.Children.Add(row);
             panel.Children.Add(new ProgressBar { Minimum = 0, Maximum = 100, Value = w.Remaining, Height = 4, Margin = new Thickness(0, 9, 0, 7), Foreground = Brush(w.Remaining <= 10 ? "#FF947F" : "#56BFA0"), Background = (Brush)Resources["LineBrush"], BorderThickness = new Thickness(0) });
-            panel.Children.Add(new TextBlock { Text = w.ResetAt is long at ? $"Resets {DateTimeOffset.FromUnixTimeSeconds(at).LocalDateTime:g} · {Usage.Countdown(at, DateTimeOffset.UtcNow)}" : "Reset time unavailable", FontSize = 11, Foreground = (Brush)Resources["MutedBrush"], TextWrapping = TextWrapping.Wrap });
-            var button = new System.Windows.Controls.Button { Content = panel, HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch, Margin = new Thickness(0, 0, 0, 8), Padding = new Thickness(10), ToolTip = "Show this limit in the window", BorderThickness = new Thickness(0) };
+            panel.Children.Add(new TextBlock { Text = w.ResetAt is long at ? $"重置于 {DateTimeOffset.FromUnixTimeSeconds(at).LocalDateTime:MM月dd日 HH:mm} · {Usage.Countdown(at, DateTimeOffset.UtcNow)}" : "暂无重置时间", FontSize = 11, Foreground = (Brush)Resources["MutedBrush"], TextWrapping = TextWrapping.Wrap });
+            var button = new System.Windows.Controls.Button { Content = panel, HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch, Margin = new Thickness(0, 0, 0, 8), Padding = new Thickness(10), ToolTip = "在悬浮窗中显示此项额度", BorderThickness = new Thickness(0) };
             button.Click += (_, _) => { settings = settings with { WindowIndex = index }; TrySaveSettings(); Render(); };
-            System.Windows.Automation.AutomationProperties.SetName(button, $"{w.Name}, {w.Remaining}% remaining. Select for compact display");
+            System.Windows.Automation.AutomationProperties.SetName(button, $"{w.Name}，剩余 {w.Remaining}%，点击在悬浮窗中显示");
             LimitCards.Children.Add(button);
         }
     }
@@ -241,21 +244,21 @@ public partial class MainWindow : Window
         try {
             var code = await api.StartLogin(login.Token);
             DeviceCodeText.Text = code.Code; LoginPanel.Visibility = Visibility.Visible;
-            StatusLabel.Text = "Waiting for browser authorization…";
+            StatusLabel.Text = "等待浏览器授权…";
             OpenBrowser();
             await api.FinishLogin(code, login.Token);
             signedIn = true; recovery = false; pendingReset = false; usage = null; await FetchAndRender("sign-in");
         } catch (Exception ex) { error = FriendlyError(ex); }
         finally { login.Dispose(); login = null; busy = false; LoginPanel.Visibility = Visibility.Collapsed; DeviceCodeText.Clear(); if (!closing) Render(); }
     }
-    private void OpenBrowser() { try { Process.Start(new ProcessStartInfo("https://auth.openai.com/codex/device") { UseShellExecute = true }); } catch { StatusLabel.Text = "Open https://auth.openai.com/codex/device in your browser."; } }
+    private void OpenBrowser() { try { Process.Start(new ProcessStartInfo("https://auth.openai.com/codex/device") { UseShellExecute = true }); } catch { StatusLabel.Text = "请用浏览器打开 https://auth.openai.com/codex/device"; } }
     private void OpenLoginBrowser(object sender, RoutedEventArgs e) => OpenBrowser();
-    private void CopyCode(object sender, RoutedEventArgs e) { try { System.Windows.Clipboard.SetText(DeviceCodeText.Text); } catch (COMException) { StatusLabel.Text = "Clipboard is busy. Select and copy the code manually."; } }
+    private void CopyCode(object sender, RoutedEventArgs e) { try { System.Windows.Clipboard.SetText(DeviceCodeText.Text); } catch (COMException) { StatusLabel.Text = "剪贴板正忙，请手动选择并复制验证码。"; } }
     private void CancelLogin(object sender, RoutedEventArgs e) => login?.Cancel();
     private void SignOut(object sender, RoutedEventArgs e)
     {
         if (busy || demo) return;
-        try { storage.ClearSession(); signedIn = false; recovery = false; pendingReset = false; usage = null; error = null; AccountLabel.Text = "Your limits, always in view."; }
+        try { storage.ClearSession(); signedIn = false; recovery = false; pendingReset = false; usage = null; error = null; AccountLabel.Text = "随时查看剩余额度和重置倒计时"; }
         catch (Exception ex) { error = FriendlyError(ex); }
         Render();
     }
@@ -265,22 +268,25 @@ public partial class MainWindow : Window
         busy = true; Render();
         try {
             await FetchAndRender("reset-precheck"); Render();
-            if (usage!.Resets < 1 && !pendingReset) { error = "No banked resets are available."; return; }
-            var message = pendingReset ? "Retry the pending reset with the same request ID? If it was already redeemed, no additional credit will be spent." : "Use one banked reset? This spends one reset credit and resets the eligible usage windows.";
-            if (System.Windows.MessageBox.Show(this, message, "Confirm usage reset", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            if (usage!.Resets < 1 && !pendingReset) { error = "没有可用的重置次数。"; return; }
+            var message = pendingReset ? "是否用原请求编号重试？如果此前已重置成功，不会重复扣除次数。" : "确定消耗 1 次重置机会，重置所有符合条件的额度吗？";
+            if (System.Windows.MessageBox.Show(this, message, "确认重置额度", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             pendingReset = true;
             var result = await api.ConsumeReset(lifetime.Token);
             pendingReset = false;
             error = null;
-            System.Windows.MessageBox.Show(this, result switch { "reset" => "Usage reset completed.", "already_redeemed" => "This request was already redeemed. No additional credit was spent.", "no_credit" => "No reset credit is available.", _ => "No usage window needs a reset." }, "Codex Usage");
+            System.Windows.MessageBox.Show(this, result switch { "reset" => "额度已重置。", "already_redeemed" => "该请求已处理，未重复扣除次数。", "no_credit" => "没有可用的重置次数。", _ => "当前没有需要重置的额度。" }, "Codex 额度");
             await FetchAndRender("reset-postcheck");
-        } catch (Exception ex) { error = FriendlyError(ex) + " If a reset was sent, retry Use reset safely with the saved request ID."; }
+        } catch (Exception ex) { error = FriendlyError(ex) + "如已发送重置请求，可用原请求编号重试。"; }
         finally { busy = false; if (!closing) Render(); }
     }
     private static SolidColorBrush Brush(string color) => new((Color)ColorConverter.ConvertFromString(color));
     private static bool IsLightTheme() { using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"); return key?.GetValue("AppsUseLightTheme") is int n && n == 1; }
+    private bool? currentLightTheme;
     private void ApplyTheme(bool value)
     {
+        if (currentLightTheme == value) return;
+        currentLightTheme = value;
         Resources["SurfaceBrush"] = Brush(value ? "#F5F7FA" : "#191C21"); Resources["TextBrush"] = Brush(value ? "#17212E" : "#F2F5FA");
         Resources["MutedBrush"] = Brush(value ? "#586574" : "#A7B0BD"); Resources["LineBrush"] = Brush(value ? "#CAD2DC" : "#3A404B");
         Resources["CardBrush"] = Brush(value ? "#E9EEF4" : "#242830"); Resources["AccentBrush"] = Brush(value ? "#147D62" : "#7EE3BA");
@@ -312,7 +318,7 @@ public partial class MainWindow : Window
     private static Usage DemoUsage()
     {
         var now = DateTimeOffset.UtcNow;
-        return new("pro", new() { new("Codex · Weekly", 86, now.AddDays(5).AddHours(11).ToUnixTimeSeconds(), 604800), new("Spark · Daily", 74, now.AddHours(8).AddMinutes(24).ToUnixTimeSeconds(), 86400), new("Spark · Weekly", 62, now.AddDays(3).ToUnixTimeSeconds(), 604800) }, 2, "0", now);
+        return new("pro", new() { new("Codex · 5 小时", 86, now.AddHours(2).AddMinutes(15).ToUnixTimeSeconds(), 18000), new("Codex · 每周", 74, now.AddDays(5).AddHours(11).ToUnixTimeSeconds(), 604800), new("Spark · 每周", 62, now.AddDays(3).ToUnixTimeSeconds(), 604800) }, 2, "0", now);
     }
     private async Task RunSmoke()
     {
@@ -320,6 +326,7 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(smokeOutput!);
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             if (ActualWidth != 340 || Details.Visibility != Visibility.Visible) throw new Exception($"Initial sign-in panel is clipped: {ActualWidth}");
+            Capture("login.png");
             usage = DemoUsage(); signedIn = true;
             UpdateTray("84");
             using (var iconBitmap = tray.Icon!.ToBitmap()) {
@@ -334,11 +341,12 @@ public partial class MainWindow : Window
             ApplyTheme(false); SetExpanded(false); Render(); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             if (Percent.Text != "86%" || Width != 190 || Details.Visibility != Visibility.Collapsed || !tray.Visible) throw new Exception("Compact view / tray");
             Capture("compact.png");
+            if (!IsVisible || LimitCards.Children.Count != 0 || !Countdown.Text.Contains("时")) throw new Exception("常驻胶囊或中文倒计时异常");
             SetExpanded(true); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             if (LimitCards.Children.Count != 3 || Width != 340 || Details.Visibility != Visibility.Visible) throw new Exception("Details");
             Capture("expanded.png");
             if (FindName("FloatingCheck") is not null) throw new Exception("Floating window switch should be removed");
-            ShowPanel(); SetExpanded(false); if (IsVisible) throw new Exception("Collapsing details must return to tray-only mode");
+            ShowPanel(); SetExpanded(false); if (!IsVisible) throw new Exception("收起时应保留胶囊");
             ShowPanel(); if (!IsVisible || !expanded) throw new Exception("Tray click should restore the details panel");
             SetExpanded(true);
             ((System.Windows.Controls.Button)LimitCards.Children[1]).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
@@ -358,7 +366,7 @@ public partial class MainWindow : Window
             HideClick(this, new()); if (IsVisible) throw new Exception("Hide"); ShowPanel(); if (!IsVisible) throw new Exception("Restore");
             SetExpanded(false); SaveSettings();
             var saved = storage.Read<Settings>("settings.json"); if (saved?.WindowIndex != 1 || saved.Pinned) throw new Exception("Preferences persistence");
-            File.WriteAllText(Path.Combine(smokeOutput!, "smoke-result.txt"), "PASS: initial sign-in width, large tray digits, tray-only mode, compact, expand, three limit cards, select limit, auto-refresh interval, light/dark render, stale indicator, pin, hide/restore, settings persistence, tray.\n");
+            File.WriteAllText(Path.Combine(smokeOutput!, "smoke-result.txt"), "PASS: initial sign-in width, large tray digits, persistent pill, compact, expand, three limit cards, select limit, auto-refresh interval, light/dark render, stale indicator, pin, hide/restore, settings persistence, tray.\n");
             Close();
         } catch (Exception e) { File.WriteAllText(Path.Combine(smokeOutput!, "smoke-result.txt"), e.ToString()); System.Windows.Application.Current.Shutdown(1); }
     }

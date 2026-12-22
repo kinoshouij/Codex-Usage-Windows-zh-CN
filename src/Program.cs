@@ -13,6 +13,7 @@ internal static class Program
         using var activate = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\CodexUsage.Windows.Activate");
         if (!first && !demo) { activate.Set(); return 0; }
         var directory = demo ? Path.Combine(Path.GetTempPath(), "codex-usage-demo-" + Guid.NewGuid()) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexUsage");
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         var window = new MainWindow(new Storage(directory), demo, smoke);
         var registration = ThreadPool.RegisterWaitForSingleObject(activate, (_, _) => app.Dispatcher.BeginInvoke(() => window.ShowPanel()), null, -1, false);
